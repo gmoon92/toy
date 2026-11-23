@@ -19,7 +19,9 @@ import com.gmoon.cacheinvalidation.test.measure.MeasureConfig;
  *     <li>기본: {@code application-test.yml} 의 공유 DB 서버 + 모듈별 스키마 (다른 모듈과 동일)</li>
  *     <li>{@code -Ptestcontainers}: 컨테이너를 띄워 접속 정보를 덮어씀</li>
  * </ul>
- * 스키마명, ddl-auto, data.sql 은 두 경로에서 동일하다.
+ * 스키마명, data.sql 은 두 경로에서 동일하다.
+ * ddl-auto 만 다르다. 컨테이너 경로는 {@code application-testcontainers.yml} 이 {@code create} 로 덮어
+ * 종료 때 이미 정리된 DB 에 접속하지 않는다.
  */
 @Documented
 @Inherited

@@ -30,6 +30,11 @@ subprojects {
  * Testcontainers 는 표준 소켓(/var/run/docker.sock)이 있으면 스스로 런타임을 찾는다.
  * Docker Desktop 대체 런타임(Rancher Desktop 등)은 소켓 경로가 다르고
  * docker-java 가 기본 API 버전 1.32 로 협상해 최신 데몬에서 거부당하므로 이때만 보정한다.
+ * <p>
+ * Ryuk 는 끄지 않는다. 끄면 컨테이너를 JVM 종료 훅이 지우는데, Spring 테스트 컨텍스트도 종료 훅으로 닫혀
+ * 순서가 보장되지 않는다. DB 가 먼저 사라지면 컨텍스트 종료가 커넥션을 30초 기다린다.
+ * Ryuk 는 DOCKER_HOST 의 소켓 경로를 데몬 쪽에서 마운트하는데, 이 런타임들은 그 경로가 맥 파일이라
+ * VM 안에 없다(DockerClientFactory#getRemoteDockerUnixSocketPath). 그래서 VM 안의 표준 경로를 알려 준다.
  */
 static void applyLocalDockerRuntimeWorkaround(Test task) {
     if (new File("/var/run/docker.sock").exists()) {
@@ -43,7 +48,8 @@ static void applyLocalDockerRuntimeWorkaround(Test task) {
 
     task.systemProperty "docker.host", dockerHost
     task.systemProperty "api.version", System.getenv("DOCKER_API_VERSION") ?: "1.44"
-    task.environment "TESTCONTAINERS_RYUK_DISABLED", "true"
+    task.environment "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE",
+            System.getenv("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE") ?: "/var/run/docker.sock"
 }
 
 static String resolveLocalDockerHost() {
