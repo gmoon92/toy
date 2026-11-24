@@ -35,6 +35,8 @@ subprojects {
  * 순서가 보장되지 않는다. DB 가 먼저 사라지면 컨텍스트 종료가 커넥션을 30초 기다린다.
  * Ryuk 는 DOCKER_HOST 의 소켓 경로를 데몬 쪽에서 마운트하는데, 이 런타임들은 그 경로가 맥 파일이라
  * VM 안에 없다(DockerClientFactory#getRemoteDockerUnixSocketPath). 그래서 VM 안의 표준 경로를 알려 준다.
+ * 이 보정은 DOCKER_HOST 가 unix:// 소켓일 때만 한다. tcp:// 같은 원격 데몬은 VM 안 경로 가정이 맞지 않고
+ * 소켓 마운트를 하지 않을 수 있어 건드리지 않는다.
  */
 static void applyLocalDockerRuntimeWorkaround(Test task) {
     if (new File("/var/run/docker.sock").exists()) {
@@ -48,8 +50,10 @@ static void applyLocalDockerRuntimeWorkaround(Test task) {
 
     task.systemProperty "docker.host", dockerHost
     task.systemProperty "api.version", System.getenv("DOCKER_API_VERSION") ?: "1.44"
-    task.environment "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE",
-            System.getenv("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE") ?: "/var/run/docker.sock"
+    if (dockerHost.startsWith("unix://")) {
+        task.environment "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE",
+                System.getenv("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE") ?: "/var/run/docker.sock"
+    }
 }
 
 static String resolveLocalDockerHost() {
