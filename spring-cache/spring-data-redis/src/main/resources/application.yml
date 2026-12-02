@@ -6,7 +6,7 @@ spring:
   cache:
     redis:
       key-prefix: V1
-      time-to-live: 5ms
+      time-to-live: 5m
 
   data:
     redis:
