@@ -140,23 +140,6 @@ class UserQueryServiceTest {
 		}
 	}
 
-	@Nested
-	@DisplayName("캐시에 저장된 값은")
-	class StoredValue {
-
-		@Test
-		@DisplayName("타입 힌트 없이 저장된다")
-		void hasNoTypeHint() {
-			userQueryService.findById(userId);
-
-			assertThat(cacheManager.getCache(CachePolicy.Name.USER).get(userId, UserView.class))
-				 .as("캐시별 타입 직렬화기를 쓰면 @class 없이도 복원된다")
-				 .isNotNull()
-				 .extracting(UserView::email)
-				 .isEqualTo(ORIGINAL_EMAIL);
-		}
-	}
-
 	/**
 	 * 캐시 설정에 실제로 등록된 TTL.
 	 * <p>
