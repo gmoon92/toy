@@ -69,19 +69,24 @@ sequenceDiagram
 
 ```java
 @Transactional
-@CachePut(cacheNames = CachePolicy.Name.USER, key = "#result.id")
-public User update(Long id, UpdateRequest request) {
-    return userService.update(id, request);
+@CachePut(cacheNames = CachePolicy.Name.USER, key = "#id")
+public UserView changeEmail(Long id, String email) {
+    User user = findUser(id);
+    user.changeEmail(email);
+    return UserView.from(user);
 }
 ```
+
+PoC 의 `write-update` 모듈 코드다. 반환값이 곧 캐시 값이라 쓰기 메서드가 조회 모델(`UserView`)을 조립한다.
 
 | 항목 | 내용 |
 |-----|-----|
 | **롤백 불일치** | 롤백되면 DB=기존값, Cache=새값으로 **불일치가 지속된다** |
 | **커밋 전 노출** | 바깥 트랜잭션에 참여하면 메서드 반환 시점에 적재되어, 다른 트랜잭션이 미커밋 값을 캐시로 읽는다 |
 | 실행 순서 | `@CachePut`도 `@CacheEvict`와 같은 order 불확실성을 갖는다 |
+| **동시 쓰기 순서 역전** | 같은 키를 두 쓰기가 동시에 바꾸면 적재 순서가 커밋 순서와 뒤집혀, 롤백 없이도 DB 와 캐시가 어긋난다 |
 
-롤백 불일치와 커밋 전 노출은 [`write-update`](../../write-update/README.md) 모듈이 테스트로 고정한다.
+롤백 불일치·커밋 전 노출·동시 쓰기 순서 역전은 [`write-update`](../../write-update/README.md) 모듈이 테스트로 고정한다.
 
 | 방식 | 실패 시 비용 |
 |-----|-----------|

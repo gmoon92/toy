@@ -3,6 +3,10 @@ package com.gmoon.writeupdate.user;
 import static org.assertj.core.api.Assertions.*;
 import static org.assertj.core.api.SoftAssertions.*;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -130,6 +134,56 @@ class UserCommandServiceTest {
 				userCommandService.changeEmail(userId, CHANGED_EMAIL);
 				status.setRollbackOnly();
 			});
+		}
+	}
+
+	@Nested
+	@DisplayName("두 쓰기가 같은 사용자를 동시에 바꾸면")
+	class WhenTwoWritersRace {
+
+		private static final String FIRST_COMMITTED_EMAIL = "alice.first@mail.com";
+		private static final String LAST_COMMITTED_EMAIL = "alice.last@mail.com";
+		private static final long WAIT_SECONDS = 5;
+
+		@Test
+		@DisplayName("적재 순서가 커밋 순서와 뒤집히면 롤백 없이도 캐시가 DB 와 어긋난다")
+		void divergesWhenPutOrderInvertsCommitOrder() throws Exception {
+			CountDownLatch lastCommitterPut = new CountDownLatch(1);
+			CountDownLatch firstCommitterDone = new CountDownLatch(1);
+
+			CompletableFuture<Void> lastCommitter = CompletableFuture.runAsync(() ->
+				 transactionTemplate.executeWithoutResult(status -> {
+					 userCommandService.changeEmail(userId, LAST_COMMITTED_EMAIL);
+					 lastCommitterPut.countDown();
+					 awaitOrFail(firstCommitterDone);
+				 }));
+			assertThat(lastCommitterPut.await(WAIT_SECONDS, TimeUnit.SECONDS))
+				 .as("나중에 커밋할 쓰기가 캐시에 먼저 적재하고 커밋 전에 멈춰야 한다")
+				 .isTrue();
+
+			userCommandService.changeEmail(userId, FIRST_COMMITTED_EMAIL);
+			firstCommitterDone.countDown();
+			lastCommitter.get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+			assertSoftly(softly -> {
+				softly.assertThat(emailInDatabase())
+					 .as("DB 에는 마지막에 커밋한 값이 남는다")
+					 .isEqualTo(LAST_COMMITTED_EMAIL);
+				softly.assertThat(cachedEmail())
+					 .as("캐시에는 마지막에 적재한 값이 남는다. 둘 다 커밋됐지만 순서가 달라 TTL 까지 어긋난다. 삭제였다면 순서와 무관하게 비었을 것이다")
+					 .isEqualTo(FIRST_COMMITTED_EMAIL);
+			});
+		}
+
+		private void awaitOrFail(CountDownLatch latch) {
+			try {
+				if (!latch.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
+					throw new IllegalStateException("Timed out waiting for the other writer");
+				}
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException(e);
+			}
 		}
 	}
 

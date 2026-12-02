@@ -109,8 +109,9 @@ sequenceDiagram
 
 삭제는 "그 순간 캐시에 있는 것"만 지운다. 삭제 뒤에 도착하는 옛 값은 막지 못한다.
 무효화 시점을 옮기는 것만으로는 닫히지 않는 창이고, TTL 이 마지막 상한이다.
-이 창을 줄이려면 삭제를 한 번 더 늦춰 하거나(지연 이중 삭제), 옛 값이 새 키에 닿지 못하게 키에 버전을 붙인다
-([versioned-cache](../docs/invalidation/versioned-cache.md)).
+삭제를 한 번 더 늦춰 하는 방법(지연 이중 삭제)은 조회가 얼마나 걸릴지 미리 알 수 없어 확률만 낮춘다
+([비표준 기법](../docs/appendix/non-standard-techniques.md)).
+창을 구조적으로 닫으려면 옛 값이 새 키에 닿지 못하게 키에 버전을 붙인다([versioned-cache](../docs/invalidation/versioned-cache.md)).
 
 테스트는 조회가 DB 를 읽은 뒤 `put` 직전에 멈추게 해 이 순서를 결정적으로 재현한다.
 
