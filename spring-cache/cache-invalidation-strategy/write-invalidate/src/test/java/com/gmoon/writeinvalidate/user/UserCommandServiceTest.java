@@ -4,11 +4,16 @@ import static org.assertj.core.api.Assertions.*;
 import static org.assertj.core.api.SoftAssertions.*;
 import static org.mockito.BDDMockito.*;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -71,6 +76,21 @@ class UserCommandServiceTest {
 		}
 
 		@Test
+		@DisplayName("무효화 뒤 첫 조회만 DB 를 한 번 읽고 이후는 캐시가 응답한다")
+		void readsDatabaseOnceAfterInvalidation() {
+			userQueryService.findById(userId);
+			userCommandService.changeEmail(userId, CHANGED_EMAIL);
+
+			databaseQueryCounter.reset();
+			userQueryService.findById(userId);
+			userQueryService.findById(userId);
+
+			assertThat(databaseQueryCounter.executedStatementCount())
+				 .as("삭제는 다시 채울 기회를 한 번 만들 뿐이다. 다음 조회부터는 다시 적재된 값을 쓴다")
+				 .isEqualTo(1);
+		}
+
+		@Test
 		@DisplayName("삭제된 엔티티의 캐시도 제거된다")
 		void evictsCacheOfDeletedEntity() {
 			userQueryService.findById(userId);
@@ -116,6 +136,51 @@ class UserCommandServiceTest {
 			assertThat(userQueryService.findById(userId).email())
 				 .as("무효화가 커밋 이후이므로 커밋 전에 적재된 값까지 함께 지워진다")
 				 .isEqualTo(CHANGED_EMAIL);
+		}
+	}
+
+	@Nested
+	@DisplayName("커밋 전에 옛 값을 읽은 조회가 커밋 후 삭제보다 늦게 적재하면")
+	class WhenStaleReadLandsAfterEviction {
+
+		private static final long WAIT_SECONDS = 5;
+
+		private final CountDownLatch readerHoldingStaleValue = new CountDownLatch(1);
+		private final CountDownLatch writerCommitted = new CountDownLatch(1);
+
+		@Test
+		@DisplayName("커밋 후 무효화로도 옛 값이 TTL 까지 남는다")
+		void leavesStaleValueLoadedAfterEviction() throws Exception {
+			holdCachePutUntilWriterCommits();
+
+			CompletableFuture<UserView> reader = CompletableFuture.supplyAsync(() -> userQueryService.findById(userId));
+			assertThat(readerHoldingStaleValue.await(WAIT_SECONDS, TimeUnit.SECONDS))
+				 .as("조회가 DB 에서 옛 값을 읽고 캐시에 넣기 직전에 멈춰야 한다")
+				 .isTrue();
+
+			userCommandService.changeEmail(userId, CHANGED_EMAIL);
+			writerCommitted.countDown();
+			reader.get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+			assertThat(userQueryService.findById(userId).email())
+				 .as("커밋 후 DEL 은 지울 것이 없을 때 지나갔고 옛 값은 그 뒤에 적재됐다. 무효화 시점만으로는 이 경합을 막지 못한다")
+				 .isEqualTo(ORIGINAL_EMAIL);
+		}
+
+		/**
+		 * 조회가 DB 를 읽은 뒤 캐시에 넣기 직전에 멈추게 한다.
+		 * <p>
+		 * {@code @Cacheable} 은 MISS 면 메서드를 실행한 뒤 {@code put} 한다.
+		 * 그래서 {@code put} 에서 멈추면 옛 값을 읽었지만 아직 적재하지 않은 상태가 된다.
+		 */
+		private void holdCachePutUntilWriterCommits() {
+			Cache userCache = spy(cacheManager.getCache(CachePolicy.Name.USER));
+			willAnswer(invocation -> {
+				readerHoldingStaleValue.countDown();
+				writerCommitted.await(WAIT_SECONDS, TimeUnit.SECONDS);
+				return invocation.callRealMethod();
+			}).given(userCache).put(any(), any());
+			willReturn(userCache).given(cacheManager).getCache(CachePolicy.Name.USER);
 		}
 	}
 

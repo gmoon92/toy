@@ -12,6 +12,8 @@ DB 변경 직후 캐시를 삭제한다. Cache-Aside의 표준 무효화 방식�
 
 ## 동작
 
+가장 순진한 형태는 쓰기 메서드 안에서 바로 지운다. 그래서 **커밋보다 먼저** 지운다.
+
 ```mermaid
 sequenceDiagram
     participant App
@@ -23,15 +25,19 @@ sequenceDiagram
     Note over Cache: 다음 조회에서 MISS → DB → 재적재
 ```
 
+DEL 과 COMMIT 사이가 아래 "보장하지 않는 것"의 경합이 생기는 자리다.
+
 ## 구현
 
 ```java
 @Transactional
-@CacheEvict(cacheNames = CachePolicy.Name.USER, key = "#command.userId")
-public void updateUser(UpdateUserCommand command) {
-    userRepository.update(command);
+@CacheEvict(cacheNames = CachePolicy.Name.ARTICLE, key = "#id")
+public void changeTitle(Long id, String title) {
+    findArticle(id).changeTitle(title);
 }
 ```
+
+PoC 의 `ArticleCommandService` 다.
 
 ## 보장하는 것
 
@@ -86,7 +92,7 @@ sequenceDiagram
 | 실행 순서 | order를 명시하지 않으면 보장되지 않는다 |
 | 커밋 전 재적재 | 위 경합으로 stale이 고착될 수 있다 |
 | 커밋 후 유실 | DEL 직전 프로세스가 죽으면 무효화가 사라진다 → [dual-write.md](../concepts/dual-write.md) |
-| 조회-갱신 경합 | 커밋 후 evict라도 긴 조회와 겹치면 stale 적재 가능 |
+| 조회-갱신 경합 | 커밋 후 evict라도, 커밋 전에 옛 값을 읽은 조회가 삭제보다 늦게 적재하면 옛 값이 TTL 까지 남는다. PoC 가 테스트로 고정했다 |
 
 ### 완화 옵션
 
@@ -126,11 +132,14 @@ sequenceDiagram
 
 ## 검증
 
+☑ 는 [write-invalidate](../../write-invalidate/README.md) 모듈이 테스트로 고정했다.
+
 ```
-□ @CacheEvict가 커밋 전에 실행되는지 후에 실행되는지 테스트로 고정한다
-□ transactionAware() 적용 전후의 실행 시점 차이를 확인한다
-□ 조회 지연을 주입해 커밋 전 재적재 경합을 재현한다
-□ 무효화 이후 첫 조회에서 DB 조회가 정확히 1회 발생한다
+☑ 바깥 트랜잭션에 참여한 @CacheEvict 가 커밋 전에 실행됨을 테스트로 고정한다 (어드바이저 순서 자체는 미보장이라 고정하지 않는다)
+□ transactionAware() 적용 전후의 실행 시점 차이를 확인한다 (위 "완화 옵션"의 실측 표 — 테스트로는 남기지 않았다)
+☑ 커밋 전 재적재 경합을 재현한다 (지연 주입 대신 바깥 트랜잭션 경계로 재현)
+☑ 커밋 전에 읽은 옛 값이 커밋 후 삭제보다 늦게 적재되면 고착된다 (한계 고정)
+☑ 무효화 이후 첫 조회에서 DB 조회가 정확히 1회 발생한다
 ```
 
 ## PoC 구현
@@ -142,6 +151,7 @@ sequenceDiagram
 | 엔티티 | `CacheEvictable` | 무효화 경로 | 쓰기 서비스 |
 |-------|-----------------|-----------|-----------|
 | `User` | 구현 | 하이버네이트 엔티티 이벤트 + 커밋 이후 삭제 | 캐시 코드 없음 |
+| `User` | 구현 | 엔티티 직접 발행(`publishEvent`) + 커밋 이후 삭제. JPA 를 거치지 않는 쓰기용 | 발행 코드만 |
 | `Article` | 미구현 | Spring `@CacheEvict` | `@CacheEvict` 선언 |
 
 ### 테스트로 고정한 명제
@@ -151,7 +161,12 @@ sequenceDiagram
 | 쓰기가 트랜잭션을 직접 소유 | 새 값 반환 | 새 값 반환 |
 | 바깥 트랜잭션에 참여, 커밋 전 | 캐시가 이미 비워짐 | 캐시 유지 |
 | 커밋 전 조회가 끼어듦 | **stale 고착** | 커밋 후 무효화가 걷어냄 |
+| 커밋 전에 읽은 옛 값을 커밋 후 삭제보다 늦게 적재 | 검증 안 함 | **stale 고착** (무효화 시점으로는 못 막음) |
+| 무효화 뒤 반복 조회 | 해당 없음 | 첫 조회만 DB 1회 |
 | 롤백 | 캐시는 이미 삭제됨 (미스 1회 손실) | 무효화 없음 |
+| 지연 로딩 프록시로 변경 | 해당 없음 | 무효화됨 |
+| 새 엔티티 저장, 커밋 전 조회가 '없음' 을 적재 | 해당 없음 | 커밋 후 무효화가 걷어냄 |
+| 벌크 UPDATE | 해당 없음 | **stale 남음** (엔티티 이벤트 없음) |
 
 경합은 스레드 타이밍이 아니라 **바깥 트랜잭션 경계**로 재현한다.
 `TransactionTemplate`으로 커밋 시점을 테스트가 쥐고, 조회는 다른 스레드에서 수행해
