@@ -112,6 +112,8 @@ sequenceDiagram
 삭제를 한 번 더 늦춰 하는 방법(지연 이중 삭제)은 조회가 얼마나 걸릴지 미리 알 수 없어 확률만 낮춘다
 ([비표준 기법](../docs/appendix/non-standard-techniques.md)).
 창을 구조적으로 닫으려면 옛 값이 새 키에 닿지 못하게 키에 버전을 붙인다([versioned-cache](../docs/invalidation/versioned-cache.md)).
+이 모듈은 락 없는 writer 를 쓴다. 락 writer 와 `@Cacheable(sync = true)` 를 함께 쓰면 적재 중에 온 삭제가 적재 뒤로 밀려
+락 TTL 안에서는 이 창이 닫힌다. 대신 삭제가 적재를 기다린다([stampede-guard](../stampede-guard/README.md#락-writer-는-적재-중에-온-삭제를-적재-뒤로-미룬다)).
 
 테스트는 조회가 DB 를 읽은 뒤 `put` 직전에 멈추게 해 이 순서를 결정적으로 재현한다.
 

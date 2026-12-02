@@ -90,6 +90,7 @@ Spring 은 `Cache#get(key, loader)` 를 부르고, Redis 에서 실제로 막는
 락 writer 의 락은 `<캐시 이름>~lock` 하나다. 키 단위가 아니라서 다른 키의 적재도 대기하고,
 key-prefix 가 붙지 않아 같은 Redis 를 쓰는 다른 애플리케이션과 락을 공유한다.
 기본 락에는 만료가 없으므로 만료를 직접 걸어야 한다.
+삭제도 이 락이 풀릴 때까지 기다리므로, 적재 중에 온 무효화는 적재 뒤로 밀려 늦게 적재된 옛 값까지 지운다.
 → [`stampede-guard`](../../stampede-guard/README.md) 모듈이 테스트로 고정한다
 
 ### 락 writer 의 한계와 대책

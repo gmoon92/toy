@@ -2,6 +2,7 @@ package com.gmoon.stampedeguard;
 
 import static com.gmoon.stampedeguard.ConcurrentReaders.*;
 import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.SoftAssertions.*;
 import static org.awaitility.Awaitility.*;
 
 import java.nio.charset.StandardCharsets;
@@ -144,13 +145,16 @@ class CacheStampedeTest {
 				 .isEqualTo(-1L);
 		}
 
-		private RedisCacheWriter lockingWriter() {
-			return RedisCacheWriter.lockingRedisCacheWriter(
-				 connectionFactory,
-				 Duration.ofMillis(50),
-				 RedisCacheWriter.TtlFunction.just(Duration.ofSeconds(5)),
-				 BatchStrategies.keys()
-			);
+		@Test
+		@DisplayName("락 만료보다 적재가 오래 걸리면 다른 요청도 원본을 읽는다")
+		void othersLoadWhenLockExpiresMidLoad() {
+			Cache cache = cacheOver(lockingWriter(Duration.ofMillis(200)), "app:");
+
+			readTogether(CONCURRENT_READERS, () -> cache.get(KEY, slowLoader()));
+
+			assertThat(loads.get())
+				 .as("락 TTL 은 적재 시간보다 길어야 한다. 짧으면 적재 중에 락이 풀려 기다리던 요청이 다시 원본을 읽는다")
+				 .isGreaterThan(1);
 		}
 
 		private boolean startsLoadingWhileLockHeld(Cache holderCache, Cache waiterCache, String waiterKey) {
@@ -173,6 +177,67 @@ class CacheStampedeTest {
 			waiter.join();
 			return startedWhileLockHeld;
 		}
+	}
+
+	@Nested
+	@DisplayName("적재 중에 삭제가 오면")
+	class WhenEvictedDuringLoad {
+
+		private static final String STALE = "stale";
+
+		@Test
+		@DisplayName("락 없는 writer 는 바로 지우고, 그 뒤에 적재된 옛 값이 남는다")
+		void nonLockingWriterKeepsValueLoadedAfterEviction() {
+			Cache cache = cacheOver(RedisCacheWriter.nonLockingRedisCacheWriter(connectionFactory), "app:");
+
+			EvictionDuringLoad result = evictWhileLoading(cache);
+
+			assertThat(result.finalValue())
+				 .as("삭제는 그 순간 비어 있는 키를 지우고 끝난다. 늦게 도착한 옛 값은 TTL 까지 남는다")
+				 .isEqualTo(STALE);
+		}
+
+		@Test
+		@DisplayName("락 writer 는 삭제를 적재 뒤로 미뤄 옛 값까지 지운다")
+		void lockingWriterDefersEvictionUntilLoadFinishes() {
+			Cache cache = cacheOver(lockingWriter(), "app:");
+
+			EvictionDuringLoad result = evictWhileLoading(cache);
+
+			assertSoftly(softly -> {
+				softly.assertThat(result.evictedWhileLoading())
+					 .as("삭제도 락이 풀릴 때까지 기다린다 (DefaultRedisCacheWriter#execute)")
+					 .isFalse();
+				softly.assertThat(result.finalValue())
+					 .as("락 TTL 안이면 커밋 전에 읽은 옛 값이 삭제보다 늦게 적재되는 경합이 닫힌다")
+					 .isNull();
+			});
+		}
+
+		private EvictionDuringLoad evictWhileLoading(Cache cache) {
+			CountDownLatch loaderStarted = new CountDownLatch(1);
+			CountDownLatch release = new CountDownLatch(1);
+			CompletableFuture<Object> loader = CompletableFuture.supplyAsync(() -> cache.get(KEY, () -> {
+				loaderStarted.countDown();
+				ConcurrentReaders.await(release);
+				return STALE;
+			}));
+			ConcurrentReaders.await(loaderStarted);
+
+			CompletableFuture<Void> eviction = CompletableFuture.runAsync(() -> cache.evict(KEY));
+			pause(LOCK_WAIT_OBSERVATION);
+			boolean evictedWhileLoading = eviction.isDone();
+
+			release.countDown();
+			loader.join();
+			eviction.join();
+
+			Cache.ValueWrapper cached = cache.get(KEY);
+			return new EvictionDuringLoad(evictedWhileLoading, cached == null ? null : cached.get());
+		}
+	}
+
+	private record EvictionDuringLoad(boolean evictedWhileLoading, Object finalValue) {
 	}
 
 	private CompletableFuture<Object> holdLock(Cache cache, CountDownLatch release) {
@@ -205,6 +270,19 @@ class CacheStampedeTest {
 		loads.incrementAndGet();
 		pause(SLOW_LOAD);
 		return "value";
+	}
+
+	private RedisCacheWriter lockingWriter() {
+		return lockingWriter(Duration.ofSeconds(5));
+	}
+
+	private RedisCacheWriter lockingWriter(Duration lockTtl) {
+		return RedisCacheWriter.lockingRedisCacheWriter(
+			 connectionFactory,
+			 Duration.ofMillis(50),
+			 RedisCacheWriter.TtlFunction.just(lockTtl),
+			 BatchStrategies.keys()
+		);
 	}
 
 	private Cache cacheOver(RedisCacheWriter writer, String keyPrefix) {

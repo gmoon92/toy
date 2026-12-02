@@ -10,6 +10,7 @@ stampede 를 어디까지 막는지, 그리고 어떤 한계가 남는지를 테
 - Spring Boot 3.5.0 (spring-context 6.2.7, spring-data-redis 3.5.0)
 - MySQL 8.4.4
 - Redis 7
+- Testcontainers 1.21.3
 
 ## stampede 는 왜 생기나
 
@@ -155,7 +156,42 @@ Javadoc 도 "the chosen cache provider might not actually support it" 라고 적
 애플리케이션 인스턴스가 여러 대여도 같은 캐시의 적재는 한 요청만 진행하지만, 락 확인만큼 Redis 왕복이 추가된다.
 
 이 모듈은 락 TTL 을 5초로 설정했다. 락이 정상적으로 해제되지 않아도 5초가 지나면 기다리던 요청이 다시 진행할 수 있다.
-적재가 5초보다 오래 걸리면 락이 먼저 만료되어 다른 요청도 DB 를 읽는다.
+적재가 5초보다 오래 걸리면 락이 먼저 만료되어 다른 요청도 DB 를 읽는다. 테스트는 락 TTL 을 적재 시간보다 짧게 잡아 이를 재현한다.
+
+### 락 writer 는 적재 중에 온 삭제를 적재 뒤로 미룬다
+
+락 writer 는 적재뿐 아니라 삭제(`remove`)도 락이 풀릴 때까지 기다린 뒤 실행한다
+(`DefaultRedisCacheWriter#execute` 가 `checkAndPotentiallyWaitUntilUnlocked` 를 먼저 부른다).
+
+```mermaid
+sequenceDiagram
+    participant L as 적재 요청
+    participant W as 쓰기 (커밋 후 삭제)
+    participant R as Redis
+    participant D as MySQL
+
+    L->>R: 락 획득
+    L->>D: SELECT (커밋 전 옛 값)
+    W->>D: COMMIT
+    W->>R: DEL 시도 → 락이 있어 대기
+    L->>R: SET 옛 값 · 락 해제
+    W->>R: DEL
+    Note over R: 옛 값까지 지워진다
+```
+
+[write-invalidate](../write-invalidate/README.md#커밋-이후에-지워도-남는-경합) 가 고정한 "커밋 전에 읽은 옛 값이 삭제보다 늦게 적재되는" 경합이
+이 구성에서는 락 TTL 안에서 닫힌다. 락 없는 writer 에서는 삭제가 바로 끝나고, 그 뒤에 적재된 옛 값이 남는다.
+
+대가도 있다.
+
+| 대가 | 내용 |
+|-----|-----|
+| 삭제가 적재를 기다린다 | 커밋 후 삭제를 쓰기 요청의 스레드가 실행하면, 그 요청의 응답이 적재 시간만큼 늦어진다 |
+| 락 TTL 이 상한이다 | 적재가 락 TTL 보다 길면 락이 먼저 풀려 삭제가 끼어들고, 옛 값이 다시 남을 수 있다 |
+| 기본 구성은 상한이 없다 | 락에 만료가 없으면 적재 요청이 죽었을 때 삭제도 영원히 기다린다 |
+| `sync = true` 경로만 해당 | 락은 `get(key, loader)` 에서만 잡힌다. `sync` 없이 `get` 후 `put` 하면 삭제를 미룰 락이 없다 |
+
+이 모듈에는 무효화 코드가 없으므로 writer 수준(`CacheStampedeTest`)에서 확인한다.
 
 ## 한계를 줄이는 대책
 
@@ -193,6 +229,9 @@ loader 실행에 0.5초가 걸리도록 하고, 8개 요청을 동시에 실행�
 | 락 writer, 같은 캐시 이름의 한 키가 적재 중 | 기존 키의 적재가 끝날 때까지 다른 키의 적재도 시작되지 않는다 |
 | 락 writer, key-prefix 만 다른 두 캐시 관리자 | 캐시 이름이 같으면 서로의 적재를 막는다 |
 | 기본 구성의 락 writer | 락 키의 TTL 이 -1 (만료 없음) |
+| 락 writer, 락 TTL 이 적재 시간보다 짧음 | 적재 중에 락이 풀려 2 번 이상 적재 |
+| 락 없는 writer, 적재 중에 삭제 | 삭제가 바로 끝나고 그 뒤에 적재된 옛 값이 남는다 |
+| 락 writer, 적재 중에 삭제 | 삭제가 적재 뒤로 밀려 옛 값까지 지운다 |
 
 key-prefix 만 다른 두 캐시 관리자 테스트는, 같은 Redis 를 쓰는 두 애플리케이션이 캐시 이름만 같을 때 락 키가 충돌하는 상황을 재현한다.
 
