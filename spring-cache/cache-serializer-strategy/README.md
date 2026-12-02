@@ -58,5 +58,6 @@ Redis: `_settings/docker/docker-compose.yml`
 
 ## 관련
 
+- [캐시 값 역직렬화 공격](docs/deserialization-attack.md) — 값이 복원 클래스를 지목할 때의 공격 면, 테스트가 고정한 것과 조사로만 확인한 것
 - Redis 캐시 직렬화기 선택 가이드 (artifact) — 이 모듈이 고정하는 명제의 근거와 이관 절차
 - [cache-invalidation-strategy/docs/concepts/serialization.md](../cache-invalidation-strategy/docs/concepts/serialization.md)
