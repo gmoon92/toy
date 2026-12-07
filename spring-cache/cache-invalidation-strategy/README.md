@@ -27,6 +27,7 @@ CUD    DB 변경 → 기존 Cache를 어떻게 처리할 것인가?
 | `stampede-guard` | `sync = true` 는 락 writer 와 함께여야 동시 MISS 를 한 번의 적재로 줄이고, 그 락은 캐시 이름 단위다 | [stampede-guard](stampede-guard/README.md) |
 | `outbox-invalidate` | 삭제 지시를 변경과 같은 트랜잭션에 기록하면 커밋 직후 앱이 죽거나 브로커·Redis 가 잠시 실패해도 무효화가 복구된다 | [outbox-invalidate](outbox-invalidate/README.md) |
 | `versioned-cache` | 같은 묶음(팀)의 캐시를 키를 몰라도 버전 하나로 한 번에 무효화한다. 목록·페이지 캐시처럼 지울 키를 셀 수 없을 때 쓴다. 배포 버전 접두사와도 나란히 비교한다 | [versioned-cache](versioned-cache/README.md) |
+| `event-driven-invalidate` | 서버마다 둔 로컬 캐시(Caffeine)를 커밋 후 Redis pub/sub 방송으로 함께 지운다. 구독이 끊긴 동안의 방송은 사라지므로 다시 구독할 때 로컬 캐시를 비우고, 나머지 유실은 로컬 TTL 이 상한이다 | [event-driven-invalidate](event-driven-invalidate/README.md) |
 
 ```bash
 ./gradlew :spring-cache:cache-invalidation-strategy:write-invalidate:test

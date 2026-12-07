@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 상태 | 채택 (2026-12-07) |
-| 적용 범위 | Event Driven 무효화 모듈과, 이후 로컬 캐시(L1)를 두는 모든 모듈 |
+| 적용 범위 | [event-driven-invalidate](../../event-driven-invalidate/README.md) 모듈과, 이후 로컬 캐시(L1)를 두는 모든 모듈 |
 | 전제 | Spring Boot 3.5, Spring `@Cacheable`, Spring Data Redis 기본 클라이언트(Lettuce), 공용 Redis |
 
 ## 맥락

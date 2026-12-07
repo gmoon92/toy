@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: event-driven-invalidate
+  datasource:
+    url: jdbc:mysql://localhost:3306/cache_event_driven_invalidate?createDatabaseIfNotExist=true&serverTimezone=UTC&characterEncoding=UTF-8
+    username: root
+    password: 111111
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      connect-timeout: 3s
+      timeout: 1s
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        generate_statistics: true
+
+service:
+  cache:
+    invalidation:
+      # pub/sub 채널은 Redis DB 번호와 관계없이 서버 전체가 공유한다. 같은 Redis 를 쓰는 다른 애플리케이션과 겹치지 않게 접두사를 붙인다
+      channel: "event-driven-invalidate:cache-invalidation"

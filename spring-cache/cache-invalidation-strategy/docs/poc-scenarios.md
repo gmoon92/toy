@@ -21,11 +21,12 @@ PUT  /users/{id}
 | 7 | `outbox-invalidate` | 앱이 죽어도 무효화가 복구된다 | + RabbitMQ | 완료 |
 | 8 | `cdc-invalidate` | 벌크 UPDATE도 무효화된다 | + Debezium, Kafka | 예정 |
 | 9 | `versioned-cache` | 데이터 버전은 같은 묶음의 캐시(단건·목록 페이지)를 키를 몰라도 한 번에 무효화하고 늦게 적재된 옛 값도 숨긴다. 배포 버전 접두사는 새 배포가 이전 값을 읽지 않게 한다 | Redis, MySQL | 완료 |
+| 10 | `event-driven-invalidate` | 서버마다 둔 로컬 캐시는 한 서버의 삭제가 다른 서버에 닿지 않는다. 커밋 후 pub/sub 방송이 이를 메우지만 구독이 끊긴 동안의 방송은 사라지므로, 다시 구독할 때 로컬 캐시를 비우고 나머지 유실은 로컬 TTL 이 상한이다 | Redis, MySQL | 완료 |
 
 2번 모듈이 `@CacheEvict`와 Hibernate 엔티티 이벤트(flush 시점 `POST_*` 로 받아 커밋 후 삭제)를 **한 모듈에 나란히** 담는다.
 따라서 4번은 별도 모듈 없이 2번 모듈이 검증한다.
 
-`_settings/docker/docker-compose.yml` 기준으로 1~6 과 9는 현재 컨테이너(redis, mysql)로 바로 가능하다.
+`_settings/docker/docker-compose.yml` 기준으로 1~6, 9, 10 은 현재 컨테이너(redis, mysql)로 바로 가능하다.
 7은 rabbitmq를 쓰고, 8은 Debezium·Kafka 추가가 필요하다.
 
 ## 구현 순서
@@ -39,6 +40,7 @@ flowchart LR
     U --> S[stampede-guard]
     S --> O[outbox-invalidate]
     O --> V[versioned-cache]
+    V --> D[event-driven-invalidate]
 ```
 
 **2번을 3번보다 먼저** 만든다.

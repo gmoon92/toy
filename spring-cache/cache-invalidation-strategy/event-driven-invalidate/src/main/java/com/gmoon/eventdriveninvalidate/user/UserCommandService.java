@@ -1,0 +1,31 @@
+package com.gmoon.eventdriveninvalidate.user;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import lombok.RequiredArgsConstructor;
+
+@Transactional
+@Service
+@RequiredArgsConstructor
+public class UserCommandService {
+
+	private final UserRepository userRepository;
+
+	public Long register(String username, String email) {
+		User user = User.of(
+			 username,
+			 email
+		);
+		return userRepository.save(user).getId();
+	}
+
+	public void changeEmail(Long id, String email) {
+		findUser(id).changeEmail(email);
+	}
+
+	private User findUser(Long id) {
+		return userRepository.findById(id)
+			 .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
+	}
+}
