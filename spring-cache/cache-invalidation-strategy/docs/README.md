@@ -32,6 +32,7 @@
 | 무효화 직후 DB가 터진다 | [concepts/stampede.md](concepts/stampede.md) |
 | 무엇을 측정해야 하나 | [concepts/metrics.md](concepts/metrics.md) |
 | 지연 이중 삭제는 왜 안 쓰나 | [appendix/non-standard-techniques.md](appendix/non-standard-techniques.md) |
+| 로컬 캐시는 무엇을 쓰고 어떻게 무효화하나 | [decisions/local-cache.md](decisions/local-cache.md) |
 | 무엇을 실험할 것인가 | [poc-scenarios.md](poc-scenarios.md) |
 
 ## 구조
@@ -44,6 +45,7 @@
 | `invalidation/` | 무효화 시점 전략 (전략당 1문서) |
 | `eviction/` | 메모리 압박에 의한 축출 |
 | `appendix/` | 비표준 기법과 잘못 알려진 주장 |
+| `decisions/` | 기술 선택 기록(ADR). 검토한 대안과 다시 검토할 조건 |
 
 읽기·쓰기 전략, 무효화 시점, 메모리 축출은 **서로 직교하는 네 축**이다.
 `Write Around`는 "캐시에 쓰지 않는다"만 정할 뿐, 옛 캐시를 언제 지울지는 정하지 않는다.
