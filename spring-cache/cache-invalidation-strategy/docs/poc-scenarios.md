@@ -20,11 +20,12 @@ PUT  /users/{id}
 | 6 | `stampede-guard` | 무효화 직후 동시 MISS 는 요청마다 DB 를 읽고, Spring 기본 대응은 락 writer 와 함께일 때만 막는다 | Redis, MySQL | 완료 |
 | 7 | `outbox-invalidate` | 앱이 죽어도 무효화가 복구된다 | + RabbitMQ | 완료 |
 | 8 | `cdc-invalidate` | 벌크 UPDATE도 무효화된다 | + Debezium, Kafka | 예정 |
+| 9 | `versioned-cache` | 데이터 버전은 같은 묶음의 캐시(단건·목록 페이지)를 키를 몰라도 한 번에 무효화하고 늦게 적재된 옛 값도 숨긴다. 배포 버전 접두사는 새 배포가 이전 값을 읽지 않게 한다 | Redis, MySQL | 완료 |
 
-2번 모듈이 `@CacheEvict`와 Hibernate `POST_COMMIT_*` 엔티티 이벤트를 **한 모듈에 나란히** 담는다.
+2번 모듈이 `@CacheEvict`와 Hibernate 엔티티 이벤트(flush 시점 `POST_*` 로 받아 커밋 후 삭제)를 **한 모듈에 나란히** 담는다.
 따라서 4번은 별도 모듈 없이 2번 모듈이 검증한다.
 
-`_settings/docker/docker-compose.yml` 기준으로 1~6은 현재 컨테이너(redis, mysql)로 바로 가능하다.
+`_settings/docker/docker-compose.yml` 기준으로 1~6 과 9는 현재 컨테이너(redis, mysql)로 바로 가능하다.
 7은 rabbitmq를 쓰고, 8은 Debezium·Kafka 추가가 필요하다.
 
 ## 구현 순서
@@ -37,6 +38,7 @@ flowchart LR
     E --> U[write-update]
     U --> S[stampede-guard]
     S --> O[outbox-invalidate]
+    O --> V[versioned-cache]
 ```
 
 **2번을 3번보다 먼저** 만든다.
@@ -78,6 +80,7 @@ TTL          :
 | write-update | | | | | |
 | stampede-guard | | | | | |
 | outbox-invalidate | | | | | |
+| versioned-cache | | | | | |
 
 측정하지 않은 항목은 빈칸이 아니라 `미측정`으로 기록한다.
 효과가 없었던 경우도 그대로 기록한다.

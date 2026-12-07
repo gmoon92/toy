@@ -1,0 +1,38 @@
+group = "com.gmoon.spring-cache.cache-invalidation-strategy.versioned-cache"
+description = "versioned-cache"
+
+dependencies {
+    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    implementation("org.springframework.boot:spring-boot-starter-data-redis")
+    implementation("org.springframework.boot:spring-boot-starter-cache")
+    runtimeOnly(libs.jdbc.mysql)
+
+    compileOnly("org.projectlombok:lombok")
+    annotationProcessor("org.projectlombok:lombok")
+
+    testImplementation(project(":spring-cache:cache-invalidation-strategy:cache-invalidation-test"))
+    testCompileOnly("org.projectlombok:lombok")
+    testAnnotationProcessor("org.projectlombok:lombok")
+}
+
+/**
+ * 캐시 키 접두사에 이 모듈의 버전을 넣는다(배포 버전).
+ * 캐시 값 형식이 바뀌는 배포에서 버전을 올리면, 새 버전은 옛 형식으로 쓴 값을 읽지 않는다.
+ * 설정 파일의 @cache.version@ 토큰을 리소스 복사 때 바꾼다. Spring 의 ${...} 자리표시자와 겹치지 않게 @ 로 감쌌다.
+ * 버전이 바뀌면 리소스를 다시 처리하도록 입력으로 등록한다.
+ */
+def cacheVersion = project.version.toString()
+
+[tasks.named("processResources"), tasks.named("processTestResources")].each { taskProvider ->
+    taskProvider.configure {
+        inputs.property("cacheVersion", cacheVersion)
+        filesMatching("application*.yml") {
+            filter { String line -> line.replace("@cache.version@", cacheVersion) }
+        }
+    }
+}
+
+tasks.named("test") {
+    systemProperty "cache.version", cacheVersion
+}
